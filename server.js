@@ -145,9 +145,18 @@ server.on('upgrade', (req, socket, head) => {
     if (phone) try { phone.close(4000, 'remplacé'); } catch {}
     phone = ws;
     console.log(new Date().toISOString(), 'téléphone connecté');
-    const ping = setInterval(() => { if (ws.readyState === 1) ws.ping(); }, 25000);
+    // Détection des connexions mortes : pas de pong en 45 s => on coupe.
+    ws.isAlive = true;
+    ws.on('pong', () => { ws.isAlive = true; });
+    const ping = setInterval(() => {
+      if (ws.readyState !== 1) return;
+      if (!ws.isAlive) { console.log(new Date().toISOString(), 'téléphone muet, coupure'); return ws.terminate(); }
+      ws.isAlive = false; ws.ping();
+    }, 20000);
     ws.on('message', (data) => {
+      ws.isAlive = true;
       let msg; try { msg = JSON.parse(data); } catch { return; }
+      if (msg.type === 'hello') return;
       const p = pending.get(msg.id); if (!p) return;
       clearTimeout(p.timer); pending.delete(msg.id);
       msg.ok ? p.resolve(msg.result) : p.reject(new Error(msg.error || 'erreur téléphone'));
